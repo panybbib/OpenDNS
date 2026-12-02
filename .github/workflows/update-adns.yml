@@ -1,0 +1,45 @@
+name: Update AdGuardHome domestic DNS rules
+
+on:
+  # Sunday 19:23 UTC = Monday 03:23 Asia/Shanghai.
+  schedule:
+    - cron: "23 19 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-adguardhome-adns
+  cancel-in-progress: false
+
+jobs:
+  update-adns:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Build aDNS.txt
+        run: bash AdGuardHome/update-adns.sh
+
+      - name: Validate output
+        run: |
+          test "$(sed -n '1p' AdGuardHome/aDNS.txt)" = "127.0.0.1:6053"
+          test "$(sed -n '2p' AdGuardHome/aDNS.txt)" = "[::1]:6053"
+          grep -q '^\[/.*\/\]quic://dns\.alidns\.com$' AdGuardHome/aDNS.txt
+          git diff --check
+
+      - name: Commit changes
+        run: |
+          if git diff --quiet -- AdGuardHome/aDNS.txt; then
+            echo "aDNS.txt is already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add AdGuardHome/aDNS.txt
+          git commit -m "chore(AdGuardHome): update domestic DNS rules"
+          git push
