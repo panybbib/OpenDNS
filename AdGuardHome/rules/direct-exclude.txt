@@ -1,0 +1,2 @@
+# Optional exclusions for domains that should not use Alibaba DNS.
+# One domain per line; exclusions take precedence over downloaded lists.
