@@ -39,10 +39,16 @@ fetch_once() {
     rm -f "$output"
 
     if command -v curl >/dev/null 2>&1; then
-        curl -fL --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 2 \
-            -o "$output" "$url"
+        if ! curl -fL --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 2 \
+            -o "$output" "$url"; then
+            rm -f "$output"
+            return 1
+        fi
     elif command -v wget >/dev/null 2>&1; then
-        wget -q -T 300 -O "$output" "$url"
+        if ! wget -q -T 300 -O "$output" "$url"; then
+            rm -f "$output"
+            return 1
+        fi
     else
         die "neither curl nor wget is installed; install wget or curl"
     fi
