@@ -1,4 +1,4 @@
-name: Update AdGuardHome domestic DNS rules
+name: Update AdGuardHome and SmartDNS domestic DNS rules
 
 on:
   # Sunday 19:23 UTC = Monday 03:23 Asia/Shanghai.
@@ -10,36 +10,63 @@ permissions:
   contents: write
 
 concurrency:
-  group: update-adguardhome-adns
+  group: update-domestic-dns-rules
   cancel-in-progress: false
 
 jobs:
-  update-adns:
+  update-domestic-lists:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
 
-      - name: Build aDNS.txt
+      - name: Build synchronized DNS domain lists
         run: bash AdGuardHome/update-adns.sh
 
-      - name: Validate output
+      - name: Validate both outputs are synchronized
         run: |
-          test "$(sed -n '1p' AdGuardHome/aDNS.txt)" = "127.0.0.1:6053"
-          test "$(sed -n '2p' AdGuardHome/aDNS.txt)" = "[::1]:6053"
-          grep -q '^\[/.*\/\]quic://dns\.alidns\.com$' AdGuardHome/aDNS.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          adns = Path("AdGuardHome/aDNS.txt").read_text(encoding="ascii").splitlines()
+          smartdns = Path("SmartDNS/domain-set/china-domains.txt").read_text(encoding="ascii").splitlines()
+
+          if adns[:2] != ["127.0.0.1:6053", "[::1]:6053"]:
+              raise SystemExit("aDNS.txt fixed local upstream lines are incorrect")
+
+          pattern = re.compile(r"^\\[/([a-z0-9.-]+)/\\]quic://dns\\.alidns\\.com$")
+          adns_domains = []
+          for line in adns[2:]:
+              match = pattern.fullmatch(line)
+              if not match:
+                  raise SystemExit(f"Invalid aDNS.txt rule: {line}")
+              adns_domains.append(match.group(1))
+
+          if len(adns_domains) < 10000:
+              raise SystemExit(f"Too few aDNS.txt domains: {len(adns_domains)}")
+          if smartdns != sorted(set(smartdns)):
+              raise SystemExit("SmartDNS china-domains.txt is not sorted and deduplicated")
+          if adns_domains != smartdns:
+              raise SystemExit(
+                  "Domain lists are out of sync: "
+                  f"aDNS={len(adns_domains)}, SmartDNS={len(smartdns)}"
+              )
+
+          print(f"Validated {len(smartdns):,} synchronized domestic domains.")
+          PY
           git diff --check
 
-      - name: Commit changes
+      - name: Commit both files together
         run: |
-          if git diff --quiet -- AdGuardHome/aDNS.txt; then
-            echo "aDNS.txt is already up to date."
+          if git diff --quiet -- AdGuardHome/aDNS.txt SmartDNS/domain-set/china-domains.txt; then
+            echo "Both domestic DNS lists are already up to date."
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add AdGuardHome/aDNS.txt
-          git commit -m "chore(AdGuardHome): update domestic DNS rules"
+          git add AdGuardHome/aDNS.txt SmartDNS/domain-set/china-domains.txt
+          git commit -m "chore(dns): synchronize domestic domain lists"
           git push
