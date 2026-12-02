@@ -182,6 +182,6 @@ print("  Fixed upstreams:  127.0.0.1:6053, [::1]:6053")
 print(f"  Domestic DNS:     {cn_upstream}")
 PY
 
-printf '\nSHA256 and line count:\n'
-sha256sum "$OUT"
-wc -l "$OUT"
+printf '\nSHA256 and line counts:\n'
+sha256sum "$OUT" "$SMARTDNS_OUT"
+wc -l "$OUT" "$SMARTDNS_OUT"
