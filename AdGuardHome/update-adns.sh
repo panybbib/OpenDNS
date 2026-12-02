@@ -9,6 +9,7 @@ set -Eeuo pipefail
 BASE_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$(mktemp -d /tmp/adns-update.XXXXXX)"
 OUT="$BASE_DIR/aDNS.txt"
+SMARTDNS_OUT="$BASE_DIR/../SmartDNS/domain-set/china-domains.txt"
 CN_UPSTREAM="quic://dns.alidns.com"
 
 cleanup() {
@@ -50,17 +51,18 @@ do
     fetch_list "$f"
 done
 
-python3 - "$BASE_DIR" "$SRC_DIR" "$OUT" "$CN_UPSTREAM" <<'PY'
+python3 - "$BASE_DIR" "$SRC_DIR" "$OUT" "$SMARTDNS_OUT" "$CN_UPSTREAM" <<'PY'
 import os
 import re
 import sys
 import tempfile
 from pathlib import Path
 
-base_dir, src_dir, out_path, cn_upstream = sys.argv[1:]
+base_dir, src_dir, out_path, smartdns_out_path, cn_upstream = sys.argv[1:]
 base = Path(base_dir)
 src = Path(src_dir)
 out = Path(out_path)
+smartdns_out = Path(smartdns_out_path)
 
 # DNS labels are ASCII; internationalized domains must be in Punycode form.
 label_re = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -131,35 +133,51 @@ if len(direct) < 10000:
         "refusing to replace aDNS.txt"
     )
 
-# Keep the two local upstreams fixed at the top of the file.
-lines = [
+# Generate both outputs from the exact same sorted, deduplicated domain set.
+# aDNS.txt starts with the two fixed local upstreams; SmartDNS gets a plain
+# one-domain-per-line list suitable for domain-set/china-domains.txt.
+sorted_domains = sorted(direct)
+adguard_lines = [
     "127.0.0.1:6053",
     "[::1]:6053",
 ]
-lines.extend(f"[/{domain}/]{cn_upstream}" for domain in sorted(direct))
-content = "\n".join(lines) + "\n"
+adguard_lines.extend(f"[/{domain}/]{cn_upstream}" for domain in sorted_domains)
+adguard_content = "\n".join(adguard_lines) + "\n"
+smartdns_content = "\n".join(sorted_domains) + "\n"
 
-# Atomic replacement: interrupted writes cannot leave a partial output file.
-out.parent.mkdir(parents=True, exist_ok=True)
-fd, tmp_name = tempfile.mkstemp(
-    prefix=out.name + ".",
-    suffix=".tmp",
-    dir=str(out.parent),
-)
+# Stage both files completely before replacing either destination. Each
+# os.replace is atomic on its filesystem, preventing partially written files.
+outputs = {
+    out: adguard_content,
+    smartdns_out: smartdns_content,
+}
+staged = {}
 try:
-    with os.fdopen(fd, "w", encoding="ascii", newline="\n") as stream:
-        stream.write(content)
-    os.replace(tmp_name, out)
+    for path, file_content in outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=path.name + ".",
+            suffix=".tmp",
+            dir=str(path.parent),
+        )
+        staged[path] = tmp_name
+        with os.fdopen(fd, "w", encoding="ascii", newline="\n") as stream:
+            stream.write(file_content)
+
+    for path, tmp_name in staged.items():
+        os.replace(tmp_name, path)
 except Exception:
-    try:
-        os.unlink(tmp_name)
-    except OSError:
-        pass
+    for tmp_name in staged.values():
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
     raise
 
 print("Build completed:")
-print(f"  Domestic domains: {len(direct):,}")
-print(f"  Output:           {out}")
+print(f"  Domestic domains: {len(sorted_domains):,}")
+print(f"  AdGuard Home:     {out}")
+print(f"  SmartDNS:         {smartdns_out}")
 print("  Fixed upstreams:  127.0.0.1:6053, [::1]:6053")
 print(f"  Domestic DNS:     {cn_upstream}")
 PY
