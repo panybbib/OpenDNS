@@ -1,0 +1,3 @@
+# Optional manually maintained domestic domains.
+# One domain per line; use ASCII/Punycode for internationalized domains.
+# These entries are merged into the weekly generated aDNS.txt.
