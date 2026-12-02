@@ -36,7 +36,7 @@ jobs:
           if adns[:2] != ["127.0.0.1:6053", "[::1]:6053"]:
               raise SystemExit("aDNS.txt fixed local upstream lines are incorrect")
 
-          pattern = re.compile(r"^\\[/([a-z0-9.-]+)/\\]quic://dns\\.alidns\\.com$")
+          pattern = re.compile(r"^\[/([a-z0-9.-]+)/\]quic://dns\.alidns\.com$")
           adns_domains = []
           for line in adns[2:]:
               match = pattern.fullmatch(line)
